@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Розрахунок вартості теплиці</title>
+    <!-- Tailwind CSS для стилізації інтерфейсу -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js для 3D графіки -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- OrbitControls для обертання камери -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #f0fdf4; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #canvas-container { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 1; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 10; pointer-events: none; display: flex; justify-content: space-between; padding: 1rem; box-sizing: border-box; }
+        
+        .panel { 
+            pointer-events: auto; 
+            background: rgba(255, 255, 255, 0.9); 
+            backdrop-filter: blur(10px);
+            border-radius: 1rem; 
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1); 
+            max-height: 100%;
+            overflow-y: auto;
+            border: 1px solid rgba(255, 255, 255, 0.5);
+        }
+        
+        /* Стилізація скроллбару */
+        .panel::-webkit-scrollbar { width: 6px; }
+        .panel::-webkit-scrollbar-track { background: transparent; }
+        .panel::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        
+        input[type=range] { width: 100%; cursor: pointer; }
+        
+        /* Адаптивність для мобільних пристроїв */
+        @media (max-width: 768px) {
+            #ui-layer { flex-direction: column; padding: 0.5rem; overflow-y: auto; pointer-events: auto; }
+            .panel { width: 100% !important; margin-bottom: 0.5rem; pointer-events: auto; }
+            #canvas-container { position: fixed; height: 50vh; top: 0; }
+            body { overflow-y: auto; }
+            #ui-layer { margin-top: 50vh; height: auto; position: relative; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+
+    <div id="ui-layer">
+        <!-- Панель управління параметрами -->
+        <div class="panel w-80 p-5 flex flex-col gap-4">
+            <h2 class="text-xl font-bold text-green-800 border-b pb-2">Параметри теплиці</h2>
+            
+            <div>
+                <label class="block text-sm font-medium text-gray-700">Довжина (L): <span id="valL" class="font-bold text-green-600">10</span> м</label>
+                <input type="range" id="inputL" min="2" max="20" step="0.5" value="10" class="mt-1">
+            </div>
+            
+            <div>
+                <label class="block text-sm font-medium text-gray-700">Ширина основи (W): <span id="valW" class="font-bold text-green-600">4</span> м</label>
+                <input type="range" id="inputW" min="2" max="10" step="0.5" value="4" class="mt-1">
+            </div>
+            
+            <div>
+                <label class="block text-sm font-medium text-gray-700">Висота бічної стінки (H1): <span id="valH1" class="font-bold text-green-600">1.9</span> м</label>
+                <input type="range" id="inputH1" min="1" max="4" step="0.1" value="1.9" class="mt-1">
+            </div>
+            
+            <div>
+                <label class="block text-sm font-medium text-gray-700">Висота підйому даху (H2): <span id="valH2" class="font-bold text-green-600">0.7</span> м</label>
+                <input type="range" id="inputH2" min="0.2" max="3" step="0.1" value="0.7" class="mt-1">
+            </div>
+
+            <h3 class="font-bold text-gray-800 mt-2 border-t pt-3">Параметри плівки</h3>
+            
+            <div>
+                <label class="block text-sm font-medium text-gray-700">Ширина рукава: <span id="valSleeve" class="font-bold">1500</span> мм</label>
+                <input type="range" id="inputSleeve" min="1000" max="3000" step="100" value="1500" class="mt-1">
+            </div>
+            
+            <div class="flex items-center">
+                <input type="checkbox" id="cutSleeve" checked class="w-4 h-4 text-green-600 rounded border-gray-300 focus:ring-green-500 cursor-pointer">
+                <label for="cutSleeve" class="ml-2 block text-sm text-gray-700 cursor-pointer">
+                    Розрізати рукав (ширина × 2)
+                </label>
+            </div>
+            
+            <div>
+                <label class="block text-sm font-medium text-gray-700">Відсоток на відходи: <span id="valWaste" class="font-bold">5</span>%</label>
+                <input type="range" id="inputWaste" min="0" max="20" step="1" value="5" class="mt-1">
+            </div>
+            
+            <div>
+                <label class="block text-sm font-medium text-gray-700">Ціна за 1 пог. м: <span id="valPrice" class="font-bold">21</span> грн</label>
+                <input type="range" id="inputPrice" min="1" max="100" step="1" value="21" class="mt-1">
+            </div>
+        </div>
+
+        <!-- Панель результатів та розрахунків -->
+        <div class="panel w-96 p-5 flex flex-col gap-3 text-sm">
+            <h2 class="text-xl font-bold text-blue-800 border-b pb-2">Хід розв'язання</h2>
+            
+            <div class="bg-blue-50 p-3 rounded-lg border border-blue-100">
+                <p class="font-semibold text-blue-800 mb-1">1. Площа бічних стінок:</p>
+                <p>2 × (Довжина × Висота_ст)</p>
+                <p class="font-mono mt-1 text-xs">2 × (<span id="calcL">10</span> × <span id="calcH1">1.9</span>) = <strong id="resSideArea">38.00</strong> м²</p>
+            </div>
+            
+            <div class="bg-blue-50 p-3 rounded-lg border border-blue-100">
+                <p class="font-semibold text-blue-800 mb-1">2. Площа торців (перед + зад):</p>
+                <p>2 × (Прямокутник + Трикутник)</p>
+                <p class="font-mono mt-1 text-xs text-gray-600">Прямокутник: Ширина × Висота_ст = <span id="resFrontRect">7.60</span> м²</p>
+                <p class="font-mono mt-1 text-xs text-gray-600">Трикутник: 0.5 × Ширина × Висота_даху = <span id="resFrontTri">1.40</span> м²</p>
+                <p class="font-mono mt-1 text-xs">2 × (<span id="resFrontRect2">7.60</span> + <span id="resFrontTri2">1.40</span>) = <strong id="resEndsArea">18.00</strong> м²</p>
+            </div>
+
+            <div class="bg-blue-50 p-3 rounded-lg border border-blue-100">
+                <p class="font-semibold text-blue-800 mb-1">3. Площа даху:</p>
+                <p class="text-xs text-gray-600">Довжина ската (за теоремою Піфагора):</p>
+                <p class="font-mono text-xs">√((Ширина/2)² + Висота_даху²) = <span id="resSlope">2.12</span> м</p>
+                <p class="font-mono mt-1 text-xs">2 скати × (Довжина × Довжина_ската) = <strong id="resRoofArea">42.38</strong> м²</p>
+            </div>
+
+            <div class="bg-yellow-50 p-3 rounded-lg border border-yellow-200">
+                <p class="font-semibold text-yellow-800 mb-1">4. Загальна площа плівки:</p>
+                <p class="font-mono text-lg font-bold text-center text-yellow-700" id="resTotalArea">98.38 м²</p>
+                <p class="text-xs text-gray-600 mt-1">З урахуванням <span id="calcWaste">5</span>% відходів:</p>
+                <p class="font-mono text-md font-bold text-center text-red-600" id="resTotalWithWaste">103.30 м²</p>
+            </div>
+
+            <div class="bg-green-50 p-3 rounded-lg border border-green-200 mt-2">
+                <p class="font-semibold text-green-800 mb-1">5. Розрахунок вартості:</p>
+                <p class="text-xs">Робоча ширина плівки: <strong id="resWorkWidth">3.0</strong> м</p>
+                <p class="text-xs">Площа 1 пог. метра: <strong id="resAreaPerMeter">3.0</strong> м²</p>
+                <p class="text-xs mt-1 border-t pt-1 border-green-200">Необхідно погонних метрів (точний): <strong id="resMetersExact">34.43</strong> м</p>
+                <p class="text-xs text-red-600">Для покупки округлюємо до цілих: <strong id="resMetersCeil">35</strong> м</p>
+                
+                <div class="mt-3 bg-white p-2 rounded border border-green-300 text-center">
+                    <p class="text-sm text-gray-500">Фінальна вартість (<span id="calcPrice">21</span> грн/м):</p>
+                    <p class="text-2xl font-black text-green-700" id="resFinalCost">735.00 грн</p>
+                    <p class="text-xs text-gray-400 mt-1">Без округлення: <span id="resCostExact">723.08</span> грн</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Ініціалізація Three.js ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xdbeafe); // Світло-блакитне небо
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(12, 8, 15);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        // Тіні
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.maxPolarAngle = Math.PI / 2 - 0.05; // Не опускатися під землю
+
+        // Освітлення
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.6);
+        dirLight.position.set(10, 20, 10);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        dirLight.shadow.camera.left = -15;
+        dirLight.shadow.camera.right = 15;
+        dirLight.shadow.camera.top = 15;
+        dirLight.shadow.camera.bottom = -15;
+        scene.add(dirLight);
+
+        // Земля
+        const groundGeo = new THREE.PlaneGeometry(100, 100);
+        const groundMat = new THREE.MeshStandardMaterial({ color: 0x86efac }); // Світло-зелена трава
+        const ground = new THREE.Mesh(groundGeo, groundMat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // Матеріали для теплиці
+        const filmMaterial = new THREE.MeshStandardMaterial({ 
+            color: 0xffffff, 
+            transparent: true, 
+            opacity: 0.3,
+            side: THREE.DoubleSide,
+            roughness: 0.1,
+            metalness: 0.1
+        });
+        const frameMaterial = new THREE.LineBasicMaterial({ color: 0x374151, linewidth: 2 });
+
+        let greenhouseMesh = null;
+        let greenhouseFrame = null;
+
+        // Змінні DOM елементів для швидкого доступу
+        const inputs = {
+            L: document.getElementById('inputL'),
+            W: document.getElementById('inputW'),
+            H1: document.getElementById('inputH1'),
+            H2: document.getElementById('inputH2'),
+            Sleeve: document.getElementById('inputSleeve'),
+            Cut: document.getElementById('cutSleeve'),
+            Waste: document.getElementById('inputWaste'),
+            Price: document.getElementById('inputPrice')
+        };
+
+        const values = {
+            L: document.getElementById('valL'),
+            W: document.getElementById('valW'),
+            H1: document.getElementById('valH1'),
+            H2: document.getElementById('valH2'),
+            Sleeve: document.getElementById('valSleeve'),
+            Waste: document.getElementById('valWaste'),
+            Price: document.getElementById('valPrice')
+        };
+
+        // Функція для побудови геометрії та оновлення розрахунків
+        function updateGreenhouse() {
+            // Отримання поточних значень
+            const L = parseFloat(inputs.L.value);
+            const W = parseFloat(inputs.W.value);
+            const H1 = parseFloat(inputs.H1.value);
+            const H2 = parseFloat(inputs.H2.value);
+            
+            const sleeveMM = parseFloat(inputs.Sleeve.value);
+            const isCut = inputs.Cut.checked;
+            const wastePerc = parseFloat(inputs.Waste.value);
+            const price = parseFloat(inputs.Price.value);
+
+            // Оновлення тексту поруч із повзунками
+            values.L.innerText = L;
+            values.W.innerText = W;
+            values.H1.innerText = H1;
+            values.H2.innerText = H2;
+            values.Sleeve.innerText = sleeveMM;
+            values.Waste.innerText = wastePerc;
+            values.Price.innerText = price;
+
+            // --- МАТЕМАТИЧНІ РОЗРАХУНКИ ---
+            
+            // 1. Бічні стінки
+            const sideArea = 2 * (L * H1);
+            
+            // 2. Торці (передня та задня стінки)
+            const frontRect = W * H1;
+            const frontTri = 0.5 * W * H2;
+            const frontTotal = frontRect + frontTri;
+            const endsArea = 2 * frontTotal;
+            
+            // 3. Дах
+            const slopeLength = Math.sqrt(Math.pow(W / 2, 2) + Math.pow(H2, 2));
+            const roofArea = 2 * (L * slopeLength);
+            
+            // 4. Загальна площа
+            const totalArea = sideArea + endsArea + roofArea;
+            const multiplier = 1 + (wastePerc / 100);
+            const totalWithWaste = totalArea * multiplier;
+            
+            // 5. Вартість
+            const filmWidthBase = sleeveMM / 1000; // переведення в метри
+            const workingWidth = isCut ? filmWidthBase * 2 : filmWidthBase;
+            const areaPerMeter = workingWidth * 1.0; // площа одного погонного метра
+            
+            const metersExact = totalWithWaste / areaPerMeter;
+            const metersCeil = Math.ceil(metersExact);
+            
+            const costExact = metersExact * price;
+            const costFinal = metersCeil * price;
+
+            // --- ОНОВЛЕННЯ UI З РОЗРАХУНКАМИ ---
+            document.getElementById('calcL').innerText = L;
+            document.getElementById('calcH1').innerText = H1;
+            document.getElementById('resSideArea').innerText = sideArea.toFixed(2);
+            
+            document.getElementById('resFrontRect').innerText = frontRect.toFixed(2);
+            document.getElementById('resFrontTri').innerText = frontTri.toFixed(2);
+            document.getElementById('resFrontRect2').innerText = frontRect.toFixed(2);
+            document.getElementById('resFrontTri2').innerText = frontTri.toFixed(2);
+            document.getElementById('resEndsArea').innerText = endsArea.toFixed(2);
+            
+            document.getElementById('resSlope').innerText = slopeLength.toFixed(2);
+            document.getElementById('resRoofArea').innerText = roofArea.toFixed(2);
+            
+            document.getElementById('resTotalArea').innerText = totalArea.toFixed(2) + ' м²';
+            document.getElementById('calcWaste').innerText = wastePerc;
+            document.getElementById('resTotalWithWaste').innerText = totalWithWaste.toFixed(2) + ' м²';
+            
+            document.getElementById('resWorkWidth').innerText = workingWidth.toFixed(1);
+            document.getElementById('resAreaPerMeter').innerText = areaPerMeter.toFixed(2);
+            
+            document.getElementById('resMetersExact').innerText = metersExact.toFixed(2);
+            document.getElementById('resMetersCeil').innerText = metersCeil;
+            
+            document.getElementById('calcPrice').innerText = price;
+            document.getElementById('resCostExact').innerText = costExact.toFixed(2);
+            document.getElementById('resFinalCost').innerText = costFinal.toFixed(2) + ' грн';
+
+            // --- ПОБУДОВА 3D МОДЕЛІ ---
+            
+            // Видалення старих мешів
+            if (greenhouseMesh) scene.remove(greenhouseMesh);
+            if (greenhouseFrame) scene.remove(greenhouseFrame);
+
+            const hw = W / 2;
+            const hl = L / 2;
+
+            // Створення BufferGeometry для теплиці
+            const vertices = new Float32Array([
+                // Ліва бічна стінка
+                -hw, 0, -hl,   -hw, 0, hl,    -hw, H1, hl,
+                -hw, 0, -hl,   -hw, H1, hl,   -hw, H1, -hl,
+
+                // Права бічна стінка
+                hw, 0, hl,     hw, 0, -hl,    hw, H1, -hl,
+                hw, 0, hl,     hw, H1, -hl,   hw, H1, hl,
+
+                // Передній торець (прямокутник + трикутник)
+                -hw, 0, hl,    hw, 0, hl,     hw, H1, hl,
+                -hw, 0, hl,    hw, H1, hl,    -hw, H1, hl,
+                -hw, H1, hl,   hw, H1, hl,    0, H1 + H2, hl,
+
+                // Задній торець
+                hw, 0, -hl,    -hw, 0, -hl,   -hw, H1, -hl,
+                hw, 0, -hl,    -hw, H1, -hl,  hw, H1, -hl,
+                hw, H1, -hl,   -hw, H1, -hl,  0, H1 + H2, -hl,
+
+                // Лівий скат даху
+                -hw, H1, hl,   0, H1 + H2, hl,   0, H1 + H2, -hl,
+                -hw, H1, hl,   0, H1 + H2, -hl,  -hw, H1, -hl,
+
+                // Правий скат даху
+                hw, H1, -hl,   0, H1 + H2, -hl,  0, H1 + H2, hl,
+                hw, H1, -hl,   0, H1 + H2, hl,   hw, H1, hl
+            ]);
+
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+            geometry.computeVertexNormals();
+
+            greenhouseMesh = new THREE.Mesh(geometry, filmMaterial);
+            greenhouseMesh.castShadow = true;
+            greenhouseMesh.receiveShadow = true;
+            scene.add(greenhouseMesh);
+
+            // Каркас (лінії по краях)
+            const edges = new THREE.EdgesGeometry(geometry);
+            greenhouseFrame = new THREE.LineSegments(edges, frameMaterial);
+            scene.add(greenhouseFrame);
+        }
+
+        // Додавання обробників подій для всіх input
+        Object.values(inputs).forEach(input => {
+            input.addEventListener('input', updateGreenhouse);
+            input.addEventListener('change', updateGreenhouse); // Для checkbox
+        });
+
+        // Реакція на зміну розміру вікна
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Анімаційний цикл
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // Перший запуск
+        updateGreenhouse();
+        animate();
+    </script>
+</body>
+</html>
